@@ -242,6 +242,7 @@
     <nav class="nav">
       <button class="nav-btn active" id="nav-analise" onclick="setPage('analise')">📊 Análise</button>
       <button class="nav-btn" id="nav-lancamentos" onclick="setPage('lancamentos')">💸 Lançamentos</button>
+      <button class="nav-btn" id="nav-extrato" onclick="setPage('extrato')">🧾 Importar extrato</button>
       <button class="nav-btn" id="nav-categorias" onclick="setPage('categorias')">🏷️ Categorias</button>
       <button class="nav-btn" id="nav-pagamentos" onclick="setPage('pagamentos')">💳 Pagamentos</button>
     </nav>
@@ -323,6 +324,19 @@
         </table>
       </div>
       <div id="tx-footer" class="empty-hint" style="text-align:right;"></div>
+    </section>
+
+    <section id="page-extrato" class="page">
+      <div class="page-header">
+        <h1>Importar extrato</h1>
+        <label class="btn-gold">📎 Anexar PDF do C6
+          <input type="file" accept="application/pdf,.pdf" onchange="onStatementFile(this)" style="display:none;">
+        </label>
+      </div>
+      <div id="imp-box">
+        <div class="card">Anexe o extrato em PDF do C6 Bank. Vou perguntar sobre cada lançamento e só salvo o que você confirmar.<br>
+        <span class="empty-hint">🔒 O PDF é lido aqui no seu navegador e não é enviado nem guardado.</span></div>
+      </div>
     </section>
 
     <section id="page-categorias" class="page">
@@ -467,6 +481,7 @@
 
 <div id="toast"></div>
 
+  <script src="extrato.js"></script>
   <script>
   const SUPABASE_URL = 'https://ryxtudviluqdblttykgv.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ5eHR1ZHZpbHVxZGJsdHR5a2d2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA5NTg3NDksImV4cCI6MjEwNjUzNDc0OX0.01k4V3PAVqeFFVEfv-G5oUgEVt8maXqnze_qZ_YsKZ8';
@@ -579,6 +594,7 @@
     await sb.auth.signOut();
     user = null; appStarted = false;
     categories = []; transactions = []; paymentMethods = [];
+    imp = null; document.getElementById('imp-box').innerHTML = '';
     showLogin();
   }
 
@@ -640,7 +656,7 @@
   }
 
   function setPage(page) {
-    ['analise','lancamentos','categorias','pagamentos'].forEach(p => {
+    ['analise','lancamentos','extrato','categorias','pagamentos'].forEach(p => {
       document.getElementById('page-' + p).classList.toggle('active', p === page);
       document.getElementById('nav-' + p).classList.toggle('active', p === page);
     });
@@ -1153,7 +1169,7 @@
   }
 
   function renderAll() {
-    renderDashboard(); renderTransactions(); renderCategories(); renderPayments();
+    renderDashboard(); renderTransactions(); renderCategories(); renderPayments(); renderImport();
     updateCategorySelect(); updatePaymentSelect();
   }
 
