@@ -242,7 +242,6 @@
     <nav class="nav">
       <button class="nav-btn active" id="nav-analise" onclick="setPage('analise')">📊 Análise</button>
       <button class="nav-btn" id="nav-lancamentos" onclick="setPage('lancamentos')">💸 Lançamentos</button>
-      <button class="nav-btn" id="nav-extrato" onclick="setPage('extrato')">🧾 Importar extrato</button>
       <button class="nav-btn" id="nav-categorias" onclick="setPage('categorias')">🏷️ Categorias</button>
       <button class="nav-btn" id="nav-pagamentos" onclick="setPage('pagamentos')">💳 Pagamentos</button>
     </nav>
@@ -299,6 +298,7 @@
       <div class="page-header">
         <h1>Lançamentos</h1>
         <div class="header-actions">
+          <button class="btn-ghost" onclick="setPage('extrato')">🧾 Importar extrato</button>
           <button class="btn-ghost" onclick="exportCSV()">⬇ CSV</button>
           <button class="btn-gold" onclick="openNewTransaction()">+ Novo lançamento</button>
         </div>
@@ -329,9 +329,12 @@
     <section id="page-extrato" class="page">
       <div class="page-header">
         <h1>Importar extrato</h1>
-        <label class="btn-gold">📎 Anexar PDF do C6
-          <input type="file" accept="application/pdf,.pdf" onchange="onStatementFile(this)" style="display:none;">
-        </label>
+        <div class="header-actions">
+          <button class="btn-ghost" onclick="setPage('lancamentos')">← Lançamentos</button>
+          <label class="btn-gold">📎 Anexar PDF
+            <input type="file" accept="application/pdf,.pdf" onchange="onStatementFile(this)" style="display:none;">
+          </label>
+        </div>
       </div>
       <div id="imp-box">
         <div class="card">Anexe o extrato em PDF do C6 Bank. Vou perguntar sobre cada lançamento e só salvo o que você confirmar.<br>
@@ -658,7 +661,8 @@
   function setPage(page) {
     ['analise','lancamentos','extrato','categorias','pagamentos'].forEach(p => {
       document.getElementById('page-' + p).classList.toggle('active', p === page);
-      document.getElementById('nav-' + p).classList.toggle('active', p === page);
+      // O extrato não tem aba própria: fica destacado em Lançamentos
+      document.getElementById('nav-' + p)?.classList.toggle('active', p === page || (p === 'lancamentos' && page === 'extrato'));
     });
   }
 

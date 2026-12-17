@@ -74,7 +74,8 @@ function saveRule(e, rule) {
 
 /* ---------- Lançamento já existe no app? ---------- */
 function findMatch(e) {
-  const free = transactions.filter(t => !imp.used.has(t.id) && t.type === e.type && cents(t.amount) === cents(e.amount));
+  const used = new Set(Object.values(imp.done).map(d => d.id));
+  const free = transactions.filter(t => !used.has(t.id) && t.type === e.type && cents(t.amount) === cents(e.amount));
   const best = (list, dateOf) => list.sort((a, b) => dayDiff(dateOf(a), e.date) - dayDiff(dateOf(b), e.date))[0];
   const dueOf = (t) => t.due_date || t.date;
   const isOpen = (t) => t.type === 'despesa' ? !t.is_liquidated : t.date > todayISO();
@@ -94,7 +95,7 @@ async function onStatementFile(input) {
   try {
     const data = parseC6(await pdfLines(file));
     if (!data.entries.length) throw new Error('Não achei lançamentos. Por enquanto só leio o extrato em PDF do C6 Bank.');
-    imp = { ...data, i: 0, used: new Set(), created: 0, settled: 0, existed: 0, skipped: 0, forceNew: false, busy: false };
+    imp = { ...data, i: 0, done: {}, forceNew: false, busy: false };
     renderImport();
   } catch (err) {
     imp = null;
@@ -127,42 +128,57 @@ function renderImport() {
 
   const e = imp.entries[imp.i];
   const rule = getRules()[ruleId(e)];
-  const match = imp.forceNew ? null : findMatch(e);
+  // Se voltou num item já respondido, mostra o que foi salvo
+  const done = imp.done[imp.i];
+  const saved = done && transactions.find(t => t.id === done.id);
+  const match = imp.forceNew || done ? null : findMatch(e);
   const head = `
     <div class="card-header"><h2>${imp.i + 1} de ${imp.entries.length}</h2><span class="empty-hint">${fmtDate(e.date)} · ${esc(e.kind)}</span></div>
     <div class="recent-amount ${e.type === 'receita' ? 'income' : 'expense'}" style="font-size:1.8rem;">${e.type === 'receita' ? '+' : '−'} ${fmtMoney(e.amount)}</div>
     <p style="font-weight:600;margin:.4rem 0 1.2rem;">${esc(e.text)}</p>`;
 
+  const back = imp.i > 0 ? '<button type="button" class="btn-ghost" onclick="impBack()">‹ Anterior</button>' : '';
+
   let body;
-  if (match) {
+  if (done?.action === 'settled' && saved) {
+    body = `
+      <p>✅ Baixa feita em <strong>${esc(saved.description)}</strong></p>
+      <div class="modal-actions" style="flex-wrap:wrap;">
+        ${back}
+        <button class="btn-ghost" onclick="impUndoSettle()">Desfazer baixa</button>
+        <button class="btn-gold" onclick="impNext()">Manter e próximo</button>
+      </div>`;
+  } else if (match) {
     const open = match.kind === 'open';
     body = `
       <p>${open ? 'Parece ser esta conta que está em aberto:' : 'Parece que você já lançou isto:'}
         <strong>${esc(match.tx.description)}</strong> (${fmtDate(match.tx.due_date || match.tx.date)})</p>
       <div class="modal-actions" style="flex-wrap:wrap;">
+        ${back}
         <button class="btn-ghost" onclick="impForceNew()">Não é esse</button>
         <button class="btn-gold" onclick="impAcceptMatch('${match.tx.id}', ${open})">${open ? (e.type === 'despesa' ? 'Dar baixa' : 'Marcar como recebido') : 'É esse, não duplicar'}</button>
       </div>`;
   } else {
     const pmType = e.kind.includes('PIX') ? 'pix' : e.kind.includes('Débito') ? 'debit' : 'other';
-    const pmId = keep?.pm ?? rule?.pm ?? paymentMethods.find(p => p.type === pmType)?.id ?? '';
+    const pmId = keep?.pm ?? saved?.payment_method_id ?? rule?.pm ?? paymentMethods.find(p => p.type === pmType)?.id ?? '';
     const self = imp.holder && e.text.toUpperCase().includes(imp.holder);
     body = `
       ${self ? '<p class="empty-hint">↔️ Parece dinheiro entre contas suas. Saiu ou entrou no C6, então registre para o saldo bater (ex.: "Transferência entre minhas contas").</p>' : ''}
       <form onsubmit="return impConfirm(event)">
         <div class="form-grid">
           <label class="full">Do que se trata?
-            <input id="imp-desc" data-i="${imp.i}" type="text" required maxlength="120" placeholder="Ex.: mercado da semana" value="${esc(keep?.desc ?? rule?.desc ?? '')}">
+            <input id="imp-desc" data-i="${imp.i}" type="text" required maxlength="120" placeholder="Ex.: mercado da semana" value="${esc(keep?.desc ?? saved?.description ?? rule?.desc ?? '')}">
           </label>
-          <label>Categoria<select id="imp-cat">${catOptions(e.type, keep?.cat ?? rule?.cat)}</select></label>
+          <label>Categoria<select id="imp-cat">${catOptions(e.type, keep?.cat ?? (saved ? saved.category_id : rule?.cat))}</select></label>
           <label>Forma de pagamento<select id="imp-pm">
             ${paymentMethods.map(p => `<option value="${p.id}" ${p.id === pmId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
           </select></label>
         </div>
-        ${rule ? '<p class="empty-hint">💡 Preenchido com a sua resposta anterior. Confira antes de salvar.</p>' : ''}
+        ${saved ? '<p class="empty-hint">✅ Já salvo. Altere o que precisar e salve de novo (não duplica).</p>' : rule ? '<p class="empty-hint">💡 Preenchido com a sua resposta anterior. Confira antes de salvar.</p>' : ''}
         <div class="modal-actions" style="flex-wrap:wrap;">
+          ${back}
           <button type="button" class="btn-ghost" onclick="openNewCategory(); setCatType(imp.entries[imp.i].type)">➕ Categoria</button>
-          <button type="button" class="btn-ghost" onclick="impSkip()">Ignorar</button>
+          <button type="button" class="btn-ghost" onclick="impSkip()">${saved ? 'Apagar este' : 'Ignorar'}</button>
           <button type="submit" class="btn-gold">Salvar e próximo</button>
         </div>
       </form>`;
@@ -178,33 +194,76 @@ function renderImportEnd(box) {
     <p style="margin-top:1rem;">Saldo no C6 em ${fmtDate(last)}: <strong>${fmtMoney(imp.endBalance / 100)}</strong><br>
     Saldo no app hoje: <strong>${fmtMoney(calcRealizedBalance())}</strong></p>
     <p class="empty-hint">Se os dois não baterem, confira o saldo inicial. Sem lançamentos anteriores a ${fmtDate(first)}, ele deveria ser ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
+  const count = (a) => Object.values(imp.done).filter(d => d.action === a).length;
   box.innerHTML = importWarning() + `<div class="card" style="max-width:640px;">
     <h2>Extrato revisado 🎉</h2>
-    <p style="margin-top:.75rem;">${imp.created} novos · ${imp.settled} baixas · ${imp.existed} já existiam · ${imp.skipped} ignorados</p>
+    <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')} · Ignorados: ${count('skipped')}</p>
     ${balance}
-    <div class="modal-actions"><button class="btn-ghost" onclick="openBalanceModal()">Saldo inicial</button>
+    <div class="modal-actions" style="flex-wrap:wrap;"><button class="btn-ghost" onclick="impBack()">‹ Anterior</button>
+    <button class="btn-ghost" onclick="openBalanceModal()">Saldo inicial</button>
     <button class="btn-gold" onclick="setPage('lancamentos')">Ver lançamentos</button></div></div>`;
 }
 
 function impNext() { imp.i++; imp.forceNew = false; renderImport(); }
-function impSkip() { if (imp.busy) return; imp.skipped++; impNext(); }
 function impForceNew() { imp.forceNew = true; renderImport(); }
+
+function impBack() {
+  if (imp.busy || imp.i === 0) return;
+  imp.i--;
+  imp.forceNew = false;
+  const d = imp.done[imp.i];
+  // Sem nada gravado no banco (ou apagado em outra tela): pergunta de novo
+  if (d && (d.action === 'existed' || d.action === 'skipped' || !transactions.some(t => t.id === d.id))) delete imp.done[imp.i];
+  renderImport();
+}
+
+async function impSkip() {
+  if (imp.busy) return;
+  const job = imp, d = job.done[job.i];
+  if (d?.action === 'created') {
+    if (!confirm('Apagar o lançamento que você salvou para este item?')) return;
+    job.busy = true;
+    const { error } = await sb.from('transactions').delete().eq('id', d.id);
+    job.busy = false;
+    if (error) { toast('Erro ao apagar: ' + error.message, true); return; }
+    transactions = transactions.filter(t => t.id !== d.id);
+    if (imp !== job) return;
+  }
+  job.done[job.i] = { action: 'skipped' };
+  impNext();
+  renderAll();
+}
+
+async function impUndoSettle() {
+  if (imp.busy) return;
+  const job = imp, d = job.done[job.i];
+  job.busy = true;
+  const { data, error } = await sb.from('transactions').update(d.undo).eq('id', d.id).select().single();
+  job.busy = false;
+  if (error) { toast('Erro ao desfazer: ' + error.message, true); return; }
+  const idx = transactions.findIndex(t => t.id === d.id);
+  if (idx >= 0) transactions[idx] = data;
+  if (imp !== job) return;
+  delete job.done[job.i];
+  renderAll();
+}
 
 async function impAcceptMatch(id, open) {
   if (imp.busy) return;
   const job = imp, e = job.entries[job.i];
   if (open) {
     job.busy = true;
+    const old = transactions.find(t => t.id === id);
+    const undo = e.type === 'despesa' ? { is_liquidated: false } : { date: old.date };
     const change = e.type === 'despesa' ? { is_liquidated: true } : { date: e.date };
     const { data, error } = await sb.from('transactions').update(change).eq('id', id).select().single();
     job.busy = false;
     if (error) { toast('Erro ao dar baixa: ' + error.message, true); return; }
     const idx = transactions.findIndex(t => t.id === id);
     if (idx >= 0) transactions[idx] = data;
-    job.settled++;
-  } else job.existed++;
+    job.done[job.i] = { action: 'settled', id, undo };
+  } else job.done[job.i] = { action: 'existed', id };
   if (imp !== job) return;
-  job.used.add(id);
   impNext();
   renderAll();
 }
@@ -218,18 +277,23 @@ async function impConfirm(ev) {
   const cat = document.getElementById('imp-cat').value || null;
   const pm = paymentMethods.find(p => p.id === document.getElementById('imp-pm').value);
   job.busy = true;
-  const { data, error } = await sb.from('transactions').insert({
-    description: desc, amount: e.amount, date: e.date, type: e.type,
-    payment: pm ? pm.name : '', payment_method_id: pm ? pm.id : null,
-    category_id: cat, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa'
-  }).select().single();
+  const fields = {
+    description: desc, payment: pm ? pm.name : '', payment_method_id: pm ? pm.id : null, category_id: cat
+  };
+  const prev = job.done[job.i];
+  const editing = prev?.action === 'created' && transactions.some(t => t.id === prev.id);
+  const table = sb.from('transactions');
+  const query = editing
+    ? table.update(fields).eq('id', prev.id)
+    : table.insert({ ...fields, amount: e.amount, date: e.date, type: e.type, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa' });
+  const { data, error } = await query.select().single();
   job.busy = false;
   if (error) { toast('Erro ao salvar: ' + error.message, true); return false; }
-  transactions.push(data);
+  const idx = transactions.findIndex(t => t.id === data.id);
+  if (idx >= 0) transactions[idx] = data; else transactions.push(data);
   saveRule(e, { desc, cat, pm: pm ? pm.id : null });
   if (imp !== job) return false;
-  job.used.add(data.id);
-  job.created++;
+  job.done[job.i] = { action: 'created', id: data.id };
   impNext();
   renderAll();
   return false;
