@@ -298,6 +298,7 @@
       <div class="page-header">
         <h1>Lançamentos</h1>
         <div class="header-actions">
+          <button class="btn-ghost" onclick="setPage('extrato')">🧾 Importar extrato</button>
           <button class="btn-ghost" onclick="exportCSV()">⬇ CSV</button>
           <button class="btn-gold" onclick="openNewTransaction()">+ Novo lançamento</button>
         </div>
@@ -323,6 +324,22 @@
         </table>
       </div>
       <div id="tx-footer" class="empty-hint" style="text-align:right;"></div>
+    </section>
+
+    <section id="page-extrato" class="page">
+      <div class="page-header">
+        <h1>Importar extrato</h1>
+        <div class="header-actions">
+          <button class="btn-ghost" onclick="setPage('lancamentos')">← Lançamentos</button>
+          <label class="btn-gold">📎 Anexar PDF
+            <input type="file" accept="application/pdf,.pdf" onchange="onStatementFile(this)" style="display:none;">
+          </label>
+        </div>
+      </div>
+      <div id="imp-box">
+        <div class="card">Anexe o extrato em PDF do C6 Bank. Vou perguntar sobre cada lançamento e só salvo o que você confirmar.<br>
+        <span class="empty-hint">🔒 O PDF é lido aqui no seu navegador e não é enviado nem guardado.</span></div>
+      </div>
     </section>
 
     <section id="page-categorias" class="page">
@@ -467,6 +484,7 @@
 
 <div id="toast"></div>
 
+  <script src="extrato.js"></script>
   <script>
   const SUPABASE_URL = 'https://ryxtudviluqdblttykgv.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ5eHR1ZHZpbHVxZGJsdHR5a2d2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA5NTg3NDksImV4cCI6MjEwNjUzNDc0OX0.01k4V3PAVqeFFVEfv-G5oUgEVt8maXqnze_qZ_YsKZ8';
@@ -579,6 +597,7 @@
     await sb.auth.signOut();
     user = null; appStarted = false;
     categories = []; transactions = []; paymentMethods = [];
+    imp = null; document.getElementById('imp-box').innerHTML = '';
     showLogin();
   }
 
@@ -640,9 +659,10 @@
   }
 
   function setPage(page) {
-    ['analise','lancamentos','categorias','pagamentos'].forEach(p => {
+    ['analise','lancamentos','extrato','categorias','pagamentos'].forEach(p => {
       document.getElementById('page-' + p).classList.toggle('active', p === page);
-      document.getElementById('nav-' + p).classList.toggle('active', p === page);
+      // O extrato não tem aba própria: fica destacado em Lançamentos
+      document.getElementById('nav-' + p)?.classList.toggle('active', p === page || (p === 'lancamentos' && page === 'extrato'));
     });
   }
 
@@ -1153,7 +1173,7 @@
   }
 
   function renderAll() {
-    renderDashboard(); renderTransactions(); renderCategories(); renderPayments();
+    renderDashboard(); renderTransactions(); renderCategories(); renderPayments(); renderImport();
     updateCategorySelect(); updatePaymentSelect();
   }
 
