@@ -163,7 +163,7 @@ function renderImport() {
     const pmId = keep?.pm ?? saved?.payment_method_id ?? rule?.pm ?? paymentMethods.find(p => p.type === pmType)?.id ?? '';
     const self = imp.holder && e.text.toUpperCase().includes(imp.holder);
     body = `
-      ${self ? '<p class="empty-hint">↔️ Parece dinheiro entre contas suas. Saiu ou entrou no C6, então registre para o saldo bater (ex.: "Transferência entre minhas contas").</p>' : ''}
+      ${self ? '<p class="empty-hint">↔️ Parece dinheiro entre contas suas. Saiu ou entrou no Banco, então registre para o saldo bater (ex.: "Transferência entre minhas contas").</p>' : ''}
       <form onsubmit="return impConfirm(event)">
         <div class="form-grid">
           <label class="full">Do que se trata?
@@ -191,7 +191,7 @@ function renderImportEnd(box) {
   const first = imp.entries.reduce((m, e) => e.date < m ? e.date : m, imp.entries[0].date);
   const last = imp.entries.reduce((m, e) => e.date > m ? e.date : m, imp.entries[0].date);
   const balance = imp.endBalance == null ? '' : `
-    <p style="margin-top:1rem;">Saldo no C6 em ${fmtDate(last)}: <strong>${fmtMoney(imp.endBalance / 100)}</strong><br>
+    <p style="margin-top:1rem;">Saldo no Banco em ${fmtDate(last)}: <strong>${fmtMoney(imp.endBalance / 100)}</strong><br>
     Saldo no app hoje: <strong>${fmtMoney(calcRealizedBalance())}</strong></p>
     <p class="empty-hint">Se os dois não baterem, confira o saldo inicial. Sem lançamentos anteriores a ${fmtDate(first)}, ele deveria ser ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
   const count = (a) => Object.values(imp.done).filter(d => d.action === a).length;
