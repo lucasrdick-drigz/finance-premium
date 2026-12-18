@@ -193,14 +193,14 @@ function renderImportEnd(box) {
   const balance = imp.endBalance == null ? '' : `
     <p style="margin-top:1rem;">Saldo no C6 em ${fmtDate(last)}: <strong>${fmtMoney(imp.endBalance / 100)}</strong><br>
     Saldo no app hoje: <strong>${fmtMoney(calcRealizedBalance())}</strong></p>
-    <p class="empty-hint">Se os dois não baterem, confira o saldo inicial. Sem lançamentos anteriores a ${fmtDate(first)}, ele deveria ser ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
+    <p class="empty-hint">Se os dois não baterem, cadastre o saldo inicial por período: antes de ${fmtDate(first)} você tinha ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
   const count = (a) => Object.values(imp.done).filter(d => d.action === a).length;
   box.innerHTML = importWarning() + `<div class="card" style="max-width:640px;">
     <h2>Extrato revisado 🎉</h2>
     <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')} · Ignorados: ${count('skipped')}</p>
     ${balance}
     <div class="modal-actions" style="flex-wrap:wrap;"><button class="btn-ghost" onclick="impBack()">‹ Anterior</button>
-    <button class="btn-ghost" onclick="openBalanceModal()">Saldo inicial</button>
+    <button class="btn-ghost" onclick="openBalanceModal('${first}', ${(imp.endBalance - signed) / 100})">Saldo inicial</button>
     <button class="btn-gold" onclick="setPage('lancamentos')">Ver lançamentos</button></div></div>`;
 }
 
