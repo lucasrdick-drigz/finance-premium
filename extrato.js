@@ -197,7 +197,7 @@ function renderImportEnd(box) {
   const count = (a) => Object.values(imp.done).filter(d => d.action === a).length;
   box.innerHTML = importWarning() + `<div class="card" style="max-width:640px;">
     <h2>Extrato revisado 🎉</h2>
-    <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')} · Ignorados: ${count('skipped')}</p>
+    <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')}${Object.values(imp.done).filter(d => d.filled).length ? ' (' + Object.values(imp.done).filter(d => d.filled).length + ' com data de baixa preenchida)' : ''} · Ignorados: ${count('skipped')}</p>
     ${balance}
     <div class="modal-actions" style="flex-wrap:wrap;"><button class="btn-ghost" onclick="impBack()">‹ Anterior</button>
     <button class="btn-ghost" onclick="openBalanceModal('${first}', ${(imp.endBalance - signed) / 100})">Saldo inicial</button>
@@ -265,7 +265,23 @@ async function impAcceptMatch(id, open) {
     const idx = transactions.findIndex(t => t.id === id);
     if (idx >= 0) transactions[idx] = data;
     job.done[job.i] = { action: 'settled', id, undo };
-  } else job.done[job.i] = { action: 'existed', id };
+  } else {
+    // Já existia e já está pago/recebido: se ainda não tem data de baixa, grava a data real do extrato
+    const tx = transactions.find(t => t.id === id);
+    let filled = false;
+    if (paidAtReady && tx && !tx.paid_at) {
+      job.busy = true;
+      const { data, error } = await sb.from('transactions').update({ paid_at: e.date }).eq('id', id).select().single();
+      job.busy = false;
+      if (!error && data) {
+        const idx = transactions.findIndex(t => t.id === id);
+        if (idx >= 0) transactions[idx] = data;
+        filled = true;
+      }
+      if (imp !== job) return;
+    }
+    job.done[job.i] = { action: 'existed', id, filled };
+  }
   if (imp !== job) return;
   impNext();
   renderAll();
