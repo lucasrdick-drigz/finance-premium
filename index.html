@@ -170,6 +170,19 @@
   .login-msg.error { color: var(--negative); }
   .login-msg.success { color: var(--positive); }
 
+  .chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .chip { background: var(--bg); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .75rem; font-size: .8rem; font-weight: 600; cursor: pointer; transition: all .15s; }
+  .chip:hover { border-color: var(--gold); }
+  .chip.on { background: var(--gold-soft); border-color: var(--gold); color: var(--text); }
+  .adv-panel { display: none; margin-bottom: 1rem; }
+  .adv-panel.open { display: block; }
+  .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.1rem; }
+  .adv-grid .field { display: flex; flex-direction: column; gap: .45rem; font-size: .8rem; font-weight: 600; color: var(--muted); }
+  .adv-grid .row { display: flex; gap: .5rem; }
+  .adv-grid input, .adv-grid select, .bal-row input { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: .6rem; padding: .5rem .7rem; font-size: .9rem; outline: none; width: 100%; min-width: 0; }
+  .adv-grid input:focus, .adv-grid select:focus, .bal-row input:focus { border-color: var(--gold); }
+  .bal-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem; margin-bottom: .5rem; align-items: center; }
+
     /* Evita scroll horizontal nos modais */
   .modal-card { overflow-x: hidden; }
   .form-grid > * { min-width: 0; }
@@ -316,6 +329,55 @@
           <option value="previsto">Previstas</option>
           <option value="atrasado">Em atraso</option>
         </select>
+        <button type="button" class="btn-ghost" id="tx-more-btn" aria-expanded="false" onclick="toggleTxFilters()">⚙ Mais filtros</button>
+        <button type="button" class="btn-ghost" id="tx-clear-btn" style="display:none;" onclick="txClearFilters()">✕ Limpar filtros</button>
+      </div>
+      <div id="tx-adv" class="card adv-panel">
+        <div class="adv-grid">
+          <div class="field">Período
+            <div class="row">
+              <input type="date" id="tx-f-from" onchange="renderTransactions()" aria-label="Data inicial">
+              <input type="date" id="tx-f-to" onchange="renderTransactions()" aria-label="Data final">
+            </div>
+            <select id="tx-f-quick" onchange="txQuickPeriod(this.value)">
+              <option value="">Atalhos de período...</option>
+              <option value="month">Este mês</option>
+              <option value="prev">Mês passado</option>
+              <option value="d30">Últimos 30 dias</option>
+              <option value="year">Este ano</option>
+            </select>
+          </div>
+          <div class="field">Valor (R$)
+            <div class="row">
+              <input type="text" inputmode="decimal" id="tx-f-min" placeholder="Mínimo" oninput="renderTransactions()">
+              <input type="text" inputmode="decimal" id="tx-f-max" placeholder="Máximo" oninput="renderTransactions()">
+            </div>
+          </div>
+          <div class="field">Vencimento (despesas não pagas)
+            <select id="tx-f-due" onchange="renderTransactions()">
+              <option value="">Qualquer</option>
+              <option value="late">Vencidas</option>
+              <option value="today">Vencem hoje</option>
+              <option value="d7">Próximos 7 dias</option>
+              <option value="d30">Próximos 30 dias</option>
+            </select>
+          </div>
+          <div class="field">Ordenar por
+            <select id="tx-f-sort" onchange="renderTransactions()">
+              <option value="date-desc">Data (mais recentes)</option>
+              <option value="date-asc">Data (mais antigas)</option>
+              <option value="amount-desc">Valor (maior)</option>
+              <option value="amount-asc">Valor (menor)</option>
+              <option value="desc">Descrição (A-Z)</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">Categoria
+            <div class="chips" id="tx-chips-cat"></div>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">Forma de pagamento
+            <div class="chips" id="tx-chips-pay"></div>
+          </div>
+        </div>
       </div>
       <div class="card table-wrap">
         <table>
@@ -388,12 +450,15 @@
           <div class="switch-row">
             <span style="color:var(--muted)">Previsto</span>
             <label class="switch">
-              <input type="checkbox" id="tx-liquidated">
+              <input type="checkbox" id="tx-liquidated" onchange="syncPaidField(true)">
               <span class="track"></span><span class="thumb"></span>
             </label>
             <span style="color:var(--muted)">Liquidado</span>
           </div>
         </div>
+        <label id="field-paid-at" style="display:none;"><span id="tx-paid-label">Data da baixa</span>
+          <input id="tx-paid-at" type="date">
+        </label>
         <label id="field-repeat" class="">Repetir
           <select id="tx-repeat" onchange="toggleRepeatCount()">
             <option value="1">Lançamento único</option>
@@ -469,8 +534,12 @@
   <div class="modal-card">
     <div class="modal-header"><h2>Saldo inicial da conta</h2><button class="modal-close" onclick="closeModal('modal-balance')">✕</button></div>
     <form onsubmit="return saveOpeningBalance(event)">
-      <div class="form-grid">
-        <label class="full">Quanto você tinha na conta antes do primeiro lançamento?
+      <p class="empty-hint" style="padding-top:0;">Se você não lançou um período antigo, informe o saldo que tinha numa data. O app passa a contar só a partir dela. Sem saldo por período, vale o histórico inteiro.</p>
+      <div style="font-size:.85rem;font-weight:600;color:var(--muted);margin:.5rem 0;">Saldos por período (data de início e saldo no começo do dia)</div>
+      <div id="bal-rows"></div>
+      <button type="button" class="btn-sm" onclick="addBalRow()">+ Adicionar saldo por período</button>
+      <div class="form-grid" style="margin-top:1.25rem;">
+        <label class="full">Saldo inicial do histórico (usado quando não há saldo por período)
           <input id="opening-input" type="text" inputmode="decimal" placeholder="Ex.: 1500,00 (use negativo se estava no vermelho)">
         </label>
       </div>
@@ -484,6 +553,7 @@
 
 <div id="toast"></div>
 
+  <script src="filtros.js"></script>
   <script src="extrato.js"></script>
   <script>
   const SUPABASE_URL = 'https://ryxtudviluqdblttykgv.supabase.co';
@@ -531,6 +601,11 @@
     const last = new Date(y, m-1+n+1, 0).getDate();
     return toISODate(new Date(y, m-1+n, Math.min(d, last)));
   };
+  // Data em que o dinheiro realmente entrou/saiu: baixa/recebimento; sem ela, a data do lançamento
+  const cashDate = (t) => t.paid_at || t.date;
+  // paid_at só existe depois que a coluna é criada no banco; antes disso o app segue como antes
+  let paidAtReady = true;
+  const stripPaid = (o) => { if (!paidAtReady) delete o.paid_at; return o; };
   const isLate = (t) => t.type === 'despesa' && !t.is_liquidated && (t.due_date || t.date) < todayISO();
 
   // Nome da forma de pagamento: usa o cadastro atual; se não existir, o texto antigo do lançamento
@@ -637,6 +712,10 @@
     if (errPms) { toast('Erro ao carregar formas de pagamento: ' + errPms.message, true); return; }
     paymentMethods = pms || [];
 
+    const probe = await sb.from('transactions').select('paid_at').limit(1);
+    paidAtReady = !probe.error;
+    if (!paidAtReady) toast('Data de baixa ainda não ativada no banco. Veja o SQL combinado com a Navi.', true);
+
     // Primeiro acesso: cria as formas padrão
     if (!paymentMethods.length) {
       const rows = PM_DEFAULTS.map(([name, type]) => ({ name, type, user_id: user.id }));
@@ -701,12 +780,31 @@
   const getOpeningBalance = () => parseMoney(user?.user_metadata?.opening_balance);
 
   // Saldo inicial + receitas até hoje − despesas já liquidadas (em centavos)
+  // Saldos informados por período: [{ date: 'AAAA-MM-DD', value: 1234.5 }]
+  function getBalanceCheckpoints() {
+    const raw = user?.user_metadata?.opening_balances;
+    return (Array.isArray(raw) ? raw : [])
+      .filter(r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && isFinite(Number(r.value)))
+      .map(r => ({ date: r.date, value: Number(r.value) }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }
+  // Vale o saldo mais recente que já começou. Sem nenhum, segue o histórico completo.
+  function activeCheckpoint() {
+    const today = todayISO();
+    const list = getBalanceCheckpoints().filter(c => c.date <= today);
+    return list.length ? list[list.length - 1] : null;
+  }
+
   function calcRealizedBalance() {
     const today = todayISO();
     const cents = (v) => Math.round(Number(v) * 100);
-    let total = cents(getOpeningBalance());
+    const cp = activeCheckpoint();
+    const from = cp ? cp.date : '0000-00-00';
+    let total = cents(cp ? cp.value : getOpeningBalance());
     transactions.forEach(t => {
-      if (t.type === 'receita' && t.date <= today) total += cents(t.amount);
+      const d = cashDate(t);
+      if (d < from) return;
+      if (t.type === 'receita' && d <= today) total += cents(t.amount);
       else if (t.type === 'despesa' && t.is_liquidated) total -= cents(t.amount);
     });
     return total / 100;
@@ -714,26 +812,47 @@
 
   function renderBalance() {
     const saldo = calcRealizedBalance();
-    const opening = getOpeningBalance();
+    const cp = activeCheckpoint();
+    const hint = cp
+      ? `Saldo de ${fmtDate(cp.date)} (informado por você): ${fmtMoney(cp.value)} + receitas recebidas − despesas pagas desde essa data (contando pela data da baixa/recebimento). O que foi pago antes não entra.`
+      : `Acumulado de todo o histórico (não depende do filtro de período): saldo inicial ${fmtMoney(getOpeningBalance())} + receitas até hoje − despesas pagas`;
     document.getElementById('balance-card').innerHTML = `
       <div>
         <div class="label">💰 Saldo em conta</div>
         <div class="value ${saldo >= 0 ? 'positive' : 'negative'}">${fmtMoney(saldo)}</div>
-        <div class="hint">Acumulado de todo o histórico (não depende do filtro de período): saldo inicial ${fmtMoney(opening)} + receitas até hoje − despesas pagas</div>
+        <div class="hint">${hint}</div>
       </div>
       <button class="btn-sm" onclick="openBalanceModal()">Editar saldo inicial</button>`;
   }
 
-  function openBalanceModal() {
+  function balRowHtml(date, value) {
+    return `<div class="bal-row"><input type="date" value="${esc(date)}" aria-label="Data" required>
+      <input type="text" inputmode="decimal" value="${esc(value)}" placeholder="Saldo em R$" aria-label="Saldo" required>
+      <button type="button" class="icon-btn danger" title="Remover" onclick="this.parentElement.remove()">🗑</button></div>`;
+  }
+  function addBalRow(date, value) {
+    document.getElementById('bal-rows').insertAdjacentHTML('beforeend', balRowHtml(date || '', value === undefined ? '' : String(value).replace('.', ',')));
+  }
+  // prefillDate/prefillValue: usado pela tela de importação para sugerir o saldo da data do extrato
+  function openBalanceModal(prefillDate, prefillValue) {
     const v = getOpeningBalance();
     document.getElementById('opening-input').value = v ? String(v).replace('.', ',') : '';
+    document.getElementById('bal-rows').innerHTML = '';
+    getBalanceCheckpoints().forEach(c => addBalRow(c.date, c.value));
+    if (prefillDate && !getBalanceCheckpoints().some(c => c.date === prefillDate)) addBalRow(prefillDate, prefillValue);
     openModal('modal-balance');
   }
 
   async function saveOpeningBalance(e) {
     e.preventDefault();
+    const rows = [...document.querySelectorAll('#bal-rows .bal-row')].map(r => ({
+      date: r.children[0].value, raw: r.children[1].value.trim()
+    }));
+    if (rows.some(r => !r.date || !/\d/.test(r.raw))) { toast('Preencha data e saldo em todas as linhas.', true); return false; }
+    if (new Set(rows.map(r => r.date)).size !== rows.length) { toast('Há duas linhas com a mesma data.', true); return false; }
+    const list = rows.map(r => ({ date: r.date, value: parseMoney(r.raw) })).sort((a, b) => a.date.localeCompare(b.date));
     const value = parseMoney(document.getElementById('opening-input').value);
-    const { data, error } = await sb.auth.updateUser({ data: { opening_balance: value } });
+    const { data, error } = await sb.auth.updateUser({ data: { opening_balance: value, opening_balances: list } });
     if (error) { toast('Erro ao salvar saldo inicial: ' + error.message, true); return false; }
     if (data?.user) user = data.user;
     closeModal('modal-balance');
@@ -929,10 +1048,12 @@
         if (status === 'atrasado') return isLate(t);
         return true;
       })
-      .sort((a,b) => b.date.localeCompare(a.date));
+      .filter(txAdvancedMatch)
+      .sort(txSorter());
   }
 
   function renderTransactions() {
+    updateTxFilterState();
     const tbody = document.getElementById('transactions-body');
     const sorted = getTxList();
     const footer = document.getElementById('tx-footer');
@@ -941,8 +1062,9 @@
       footer.textContent = '';
       return;
     }
-    const total = sorted.reduce((s,t) => s + (t.type === 'receita' ? 1 : -1) * Number(t.amount), 0);
-    footer.innerHTML = `${sorted.length} lançamento(s) · Resultado: <strong style="color:${total >= 0 ? 'var(--positive)' : 'var(--negative)'}">${fmtMoney(total)}</strong>`;
+    const sumC = (type) => sorted.filter(t => t.type === type).reduce((a, t) => a + Math.round(Number(t.amount) * 100), 0);
+    const inc = sumC('receita'), exp = sumC('despesa'), total = (inc - exp) / 100;
+    footer.innerHTML = `${sorted.length} lançamento(s) · Receitas: <strong style="color:var(--positive)">${fmtMoney(inc / 100)}</strong> · Despesas: <strong style="color:var(--negative)">${fmtMoney(exp / 100)}</strong> · Resultado: <strong style="color:${total >= 0 ? 'var(--positive)' : 'var(--negative)'}">${fmtMoney(total)}</strong>`;
 
     tbody.innerHTML = sorted.map(t => {
       const cat = categories.find(c => c.id === t.category_id);
@@ -953,9 +1075,11 @@
       const statusBadge = t.type === 'despesa'
         ? `<br><span class="tx-type-badge ${t.is_liquidated ? 'income' : late ? 'late' : 'expense'}">${t.is_liquidated ? '✓ Liquidado' : late ? '⚠ Em atraso' : '○ Previsto'}</span>` : '';
       const due = t.type === 'despesa' && t.due_date ? `<br><small style="color:var(--gold)">Venc: ${fmtDate(t.due_date)}</small>` : '';
+      const paidInfo = t.paid_at && (t.type === 'despesa' ? t.is_liquidated : t.paid_at !== t.date)
+        ? `<br><small style="color:var(--muted)">${t.type === 'despesa' ? 'Baixa' : 'Recebido'}: ${fmtDate(t.paid_at)}</small>` : '';
       const payBtn = t.type === 'despesa' && !t.is_liquidated ? `<button class="icon-btn ok" title="Marcar como liquidado" onclick="markPaid('${t.id}')">✓</button>` : '';
       return `<tr>
-        <td>${fmtDate(t.date)}${due}${statusBadge}</td>
+        <td>${fmtDate(t.date)}${due}${paidInfo}${statusBadge}</td>
         <td><strong>${esc(t.description)}</strong><br><span class="tx-type-badge ${isIncome?'income':'expense'}">${isIncome?'↑ Receita':'↓ Despesa'}</span></td>
         <td><span class="cat-pill"><span class="cat-dot" style="background:${esc(color)}"></span>${esc(icon)} ${esc(cat?.name||'Sem categoria')}</span></td>
         <td>${esc(payName(t))}</td>
@@ -968,13 +1092,14 @@
     const list = getTxList();
     if (!list.length) { toast('Nada para exportar.', true); return; }
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['Data','Vencimento','Descrição','Tipo','Categoria','Pagamento','Valor','Status']];
+    const rows = [['Data','Vencimento','Descrição','Tipo','Categoria','Pagamento','Valor','Status','Baixa/Recebimento']];
     list.forEach(t => {
       const cat = categories.find(c => c.id === t.category_id);
       rows.push([
         fmtDate(t.date), t.due_date ? fmtDate(t.due_date) : '', t.description, t.type,
         cat?.name || 'Sem categoria', payName(t), String(Number(t.amount).toFixed(2)).replace('.', ','),
-        t.type === 'despesa' ? (t.is_liquidated ? 'Liquidado' : 'Previsto') : ''
+        t.type === 'despesa' ? (t.is_liquidated ? 'Liquidado' : 'Previsto') : '',
+        t.paid_at ? fmtDate(t.paid_at) : ''
       ]);
     });
     const csv = '\uFEFF' + rows.map(r => r.map(q).join(';')).join('\n');
@@ -986,7 +1111,7 @@
   }
 
   async function markPaid(id) {
-    const { data, error } = await sb.from('transactions').update({ is_liquidated: true }).eq('id', id).select().single();
+    const { data, error } = await sb.from('transactions').update(stripPaid({ is_liquidated: true, paid_at: todayISO() })).eq('id', id).select().single();
     if (error) { toast('Erro: ' + error.message, true); return; }
     const idx = transactions.findIndex(t => t.id === id);
     if (idx >= 0) transactions[idx] = data;
@@ -1173,7 +1298,7 @@
   }
 
   function renderAll() {
-    renderDashboard(); renderTransactions(); renderCategories(); renderPayments(); renderImport();
+    renderDashboard(); renderTransactions(); renderCategories(); renderPayments(); renderImport(); renderTxFilterChips();
     updateCategorySelect(); updatePaymentSelect();
   }
 
@@ -1196,6 +1321,20 @@
     const show = type === 'despesa';
     document.getElementById('field-due-date').style.display = show ? '' : 'none';
     document.getElementById('field-liquidated').style.display = show ? '' : 'none';
+    syncPaidField();
+  }
+
+  // Campo da data de baixa (despesa paga) ou de recebimento (receita)
+  function syncPaidField(autofill) {
+    const isExpense = formType === 'despesa';
+    const liquidated = document.getElementById('tx-liquidated').checked;
+    const input = document.getElementById('tx-paid-at');
+    const visible = paidAtReady && (!isExpense || liquidated);
+    document.getElementById('field-paid-at').style.display = visible ? '' : 'none';
+    document.getElementById('tx-paid-label').textContent = isExpense
+      ? 'Data da baixa (vazio = data do lançamento)' : 'Data de recebimento (vazio = data do lançamento)';
+    if (isExpense && !liquidated) input.value = '';
+    else if (autofill && isExpense && !input.value) input.value = todayISO();
   }
 
   function updateCategorySelect(selectedId) {
@@ -1233,6 +1372,7 @@
     updatePaymentSelect(pix ? pix.id : '');
     document.getElementById('tx-due-date').value = '';
     document.getElementById('tx-liquidated').checked = false;
+    document.getElementById('tx-paid-at').value = '';
     document.getElementById('tx-repeat').value = '1';
     document.getElementById('tx-repeat-count').value = 12;
     document.getElementById('tx-category').value = '';
@@ -1257,6 +1397,7 @@
     else updatePaymentSelect('', t.payment || 'Sem forma de pagamento');
     document.getElementById('tx-due-date').value = t.due_date || '';
     document.getElementById('tx-liquidated').checked = !!t.is_liquidated;
+    document.getElementById('tx-paid-at').value = t.paid_at || '';
     document.getElementById('field-repeat').style.display = 'none';
     document.getElementById('field-repeat-count').style.display = 'none';
     document.getElementById('tx-repeat').value = '1';
@@ -1293,8 +1434,11 @@
         category_id: document.getElementById('tx-category').value || null,
         user_id: user.id,
         due_date: isExpense ? (document.getElementById('tx-due-date').value || null) : null,
-        is_liquidated: isExpense ? document.getElementById('tx-liquidated').checked : false
+        is_liquidated: isExpense ? document.getElementById('tx-liquidated').checked : false,
+        paid_at: document.getElementById('tx-paid-at').value || null
       };
+      if (isExpense && !base.is_liquidated) base.paid_at = null;
+      stripPaid(base);
 
       if (editingTransactionId) {
         const { data, error } = await sb.from('transactions').update(base).eq('id', editingTransactionId).select().single();
@@ -1312,7 +1456,8 @@
             description: count > 1 ? `${base.description} (${i+1}/${count})` : base.description,
             date: addMonths(base.date, i),
             due_date: base.due_date ? addMonths(base.due_date, i) : null,
-            is_liquidated: i === 0 ? base.is_liquidated : false
+            is_liquidated: i === 0 ? base.is_liquidated : false,
+            ...(paidAtReady ? { paid_at: i === 0 ? base.paid_at : null } : {})
           });
         }
         const { data, error } = await sb.from('transactions').insert(rows).select();

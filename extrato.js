@@ -79,7 +79,7 @@ function findMatch(e) {
   const best = (list, dateOf) => list.sort((a, b) => dayDiff(dateOf(a), e.date) - dayDiff(dateOf(b), e.date))[0];
   const dueOf = (t) => t.due_date || t.date;
   const isOpen = (t) => t.type === 'despesa' ? !t.is_liquidated : t.date > todayISO();
-  const done = best(free.filter(t => !isOpen(t) && dayDiff(t.date, e.date) <= 3), t => t.date);
+  const done = best(free.filter(t => !isOpen(t) && dayDiff(cashDate(t), e.date) <= 3), cashDate);
   if (done) return { kind: 'exists', tx: done };
   const open = best(free.filter(t => isOpen(t) && dayDiff(dueOf(t), e.date) <= 10), dueOf);
   return open ? { kind: 'open', tx: open } : null;
@@ -193,14 +193,14 @@ function renderImportEnd(box) {
   const balance = imp.endBalance == null ? '' : `
     <p style="margin-top:1rem;">Saldo no C6 em ${fmtDate(last)}: <strong>${fmtMoney(imp.endBalance / 100)}</strong><br>
     Saldo no app hoje: <strong>${fmtMoney(calcRealizedBalance())}</strong></p>
-    <p class="empty-hint">Se os dois não baterem, confira o saldo inicial. Sem lançamentos anteriores a ${fmtDate(first)}, ele deveria ser ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
+    <p class="empty-hint">Se os dois não baterem, cadastre o saldo inicial por período: antes de ${fmtDate(first)} você tinha ${fmtMoney((imp.endBalance - signed) / 100)}.</p>`;
   const count = (a) => Object.values(imp.done).filter(d => d.action === a).length;
   box.innerHTML = importWarning() + `<div class="card" style="max-width:640px;">
     <h2>Extrato revisado 🎉</h2>
-    <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')} · Ignorados: ${count('skipped')}</p>
+    <p style="margin-top:.75rem;">Novos: ${count('created')} · Baixas: ${count('settled')} · Já existiam: ${count('existed')}${Object.values(imp.done).filter(d => d.filled).length ? ' (' + Object.values(imp.done).filter(d => d.filled).length + ' com data de baixa preenchida)' : ''} · Ignorados: ${count('skipped')}</p>
     ${balance}
     <div class="modal-actions" style="flex-wrap:wrap;"><button class="btn-ghost" onclick="impBack()">‹ Anterior</button>
-    <button class="btn-ghost" onclick="openBalanceModal()">Saldo inicial</button>
+    <button class="btn-ghost" onclick="openBalanceModal('${first}', ${(imp.endBalance - signed) / 100})">Saldo inicial</button>
     <button class="btn-gold" onclick="setPage('lancamentos')">Ver lançamentos</button></div></div>`;
 }
 
@@ -254,15 +254,34 @@ async function impAcceptMatch(id, open) {
   if (open) {
     job.busy = true;
     const old = transactions.find(t => t.id === id);
-    const undo = e.type === 'despesa' ? { is_liquidated: false } : { date: old.date };
-    const change = e.type === 'despesa' ? { is_liquidated: true } : { date: e.date };
+    // Sem a coluna paid_at no banco, a receita recebida volta a mudar a própria data (como antes)
+    const undo = e.type === 'despesa' ? stripPaid({ is_liquidated: false, paid_at: old.paid_at ?? null })
+      : paidAtReady ? { paid_at: old.paid_at ?? null } : { date: old.date };
+    const change = e.type === 'despesa' ? stripPaid({ is_liquidated: true, paid_at: e.date })
+      : paidAtReady ? { paid_at: e.date } : { date: e.date };
     const { data, error } = await sb.from('transactions').update(change).eq('id', id).select().single();
     job.busy = false;
     if (error) { toast('Erro ao dar baixa: ' + error.message, true); return; }
     const idx = transactions.findIndex(t => t.id === id);
     if (idx >= 0) transactions[idx] = data;
     job.done[job.i] = { action: 'settled', id, undo };
-  } else job.done[job.i] = { action: 'existed', id };
+  } else {
+    // Já existia e já está pago/recebido: se ainda não tem data de baixa, grava a data real do extrato
+    const tx = transactions.find(t => t.id === id);
+    let filled = false;
+    if (paidAtReady && tx && !tx.paid_at) {
+      job.busy = true;
+      const { data, error } = await sb.from('transactions').update({ paid_at: e.date }).eq('id', id).select().single();
+      job.busy = false;
+      if (!error && data) {
+        const idx = transactions.findIndex(t => t.id === id);
+        if (idx >= 0) transactions[idx] = data;
+        filled = true;
+      }
+      if (imp !== job) return;
+    }
+    job.done[job.i] = { action: 'existed', id, filled };
+  }
   if (imp !== job) return;
   impNext();
   renderAll();
@@ -285,7 +304,7 @@ async function impConfirm(ev) {
   const table = sb.from('transactions');
   const query = editing
     ? table.update(fields).eq('id', prev.id)
-    : table.insert({ ...fields, amount: e.amount, date: e.date, type: e.type, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa' });
+    : table.insert({ ...fields, amount: e.amount, date: e.date, type: e.type, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa', ...(paidAtReady ? { paid_at: e.date } : {}) });
   const { data, error } = await query.select().single();
   job.busy = false;
   if (error) { toast('Erro ao salvar: ' + error.message, true); return false; }
