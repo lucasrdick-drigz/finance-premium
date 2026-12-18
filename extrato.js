@@ -79,7 +79,7 @@ function findMatch(e) {
   const best = (list, dateOf) => list.sort((a, b) => dayDiff(dateOf(a), e.date) - dayDiff(dateOf(b), e.date))[0];
   const dueOf = (t) => t.due_date || t.date;
   const isOpen = (t) => t.type === 'despesa' ? !t.is_liquidated : t.date > todayISO();
-  const done = best(free.filter(t => !isOpen(t) && dayDiff(t.date, e.date) <= 3), t => t.date);
+  const done = best(free.filter(t => !isOpen(t) && dayDiff(cashDate(t), e.date) <= 3), cashDate);
   if (done) return { kind: 'exists', tx: done };
   const open = best(free.filter(t => isOpen(t) && dayDiff(dueOf(t), e.date) <= 10), dueOf);
   return open ? { kind: 'open', tx: open } : null;
@@ -254,8 +254,11 @@ async function impAcceptMatch(id, open) {
   if (open) {
     job.busy = true;
     const old = transactions.find(t => t.id === id);
-    const undo = e.type === 'despesa' ? { is_liquidated: false } : { date: old.date };
-    const change = e.type === 'despesa' ? { is_liquidated: true } : { date: e.date };
+    // Sem a coluna paid_at no banco, a receita recebida volta a mudar a própria data (como antes)
+    const undo = e.type === 'despesa' ? stripPaid({ is_liquidated: false, paid_at: old.paid_at ?? null })
+      : paidAtReady ? { paid_at: old.paid_at ?? null } : { date: old.date };
+    const change = e.type === 'despesa' ? stripPaid({ is_liquidated: true, paid_at: e.date })
+      : paidAtReady ? { paid_at: e.date } : { date: e.date };
     const { data, error } = await sb.from('transactions').update(change).eq('id', id).select().single();
     job.busy = false;
     if (error) { toast('Erro ao dar baixa: ' + error.message, true); return; }
@@ -285,7 +288,7 @@ async function impConfirm(ev) {
   const table = sb.from('transactions');
   const query = editing
     ? table.update(fields).eq('id', prev.id)
-    : table.insert({ ...fields, amount: e.amount, date: e.date, type: e.type, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa' });
+    : table.insert({ ...fields, amount: e.amount, date: e.date, type: e.type, user_id: user.id, due_date: null, is_liquidated: e.type === 'despesa', ...(paidAtReady ? { paid_at: e.date } : {}) });
   const { data, error } = await query.select().single();
   job.busy = false;
   if (error) { toast('Erro ao salvar: ' + error.message, true); return false; }

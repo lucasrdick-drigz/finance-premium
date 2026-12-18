@@ -450,12 +450,15 @@
           <div class="switch-row">
             <span style="color:var(--muted)">Previsto</span>
             <label class="switch">
-              <input type="checkbox" id="tx-liquidated">
+              <input type="checkbox" id="tx-liquidated" onchange="syncPaidField(true)">
               <span class="track"></span><span class="thumb"></span>
             </label>
             <span style="color:var(--muted)">Liquidado</span>
           </div>
         </div>
+        <label id="field-paid-at" style="display:none;"><span id="tx-paid-label">Data da baixa</span>
+          <input id="tx-paid-at" type="date">
+        </label>
         <label id="field-repeat" class="">Repetir
           <select id="tx-repeat" onchange="toggleRepeatCount()">
             <option value="1">Lançamento único</option>
@@ -598,6 +601,11 @@
     const last = new Date(y, m-1+n+1, 0).getDate();
     return toISODate(new Date(y, m-1+n, Math.min(d, last)));
   };
+  // Data em que o dinheiro realmente entrou/saiu: baixa/recebimento; sem ela, a data do lançamento
+  const cashDate = (t) => t.paid_at || t.date;
+  // paid_at só existe depois que a coluna é criada no banco; antes disso o app segue como antes
+  let paidAtReady = true;
+  const stripPaid = (o) => { if (!paidAtReady) delete o.paid_at; return o; };
   const isLate = (t) => t.type === 'despesa' && !t.is_liquidated && (t.due_date || t.date) < todayISO();
 
   // Nome da forma de pagamento: usa o cadastro atual; se não existir, o texto antigo do lançamento
@@ -704,6 +712,10 @@
     if (errPms) { toast('Erro ao carregar formas de pagamento: ' + errPms.message, true); return; }
     paymentMethods = pms || [];
 
+    const probe = await sb.from('transactions').select('paid_at').limit(1);
+    paidAtReady = !probe.error;
+    if (!paidAtReady) toast('Data de baixa ainda não ativada no banco. Veja o SQL combinado com a Navi.', true);
+
     // Primeiro acesso: cria as formas padrão
     if (!paymentMethods.length) {
       const rows = PM_DEFAULTS.map(([name, type]) => ({ name, type, user_id: user.id }));
@@ -790,8 +802,9 @@
     const from = cp ? cp.date : '0000-00-00';
     let total = cents(cp ? cp.value : getOpeningBalance());
     transactions.forEach(t => {
-      if (t.date < from) return;
-      if (t.type === 'receita' && t.date <= today) total += cents(t.amount);
+      const d = cashDate(t);
+      if (d < from) return;
+      if (t.type === 'receita' && d <= today) total += cents(t.amount);
       else if (t.type === 'despesa' && t.is_liquidated) total -= cents(t.amount);
     });
     return total / 100;
@@ -801,7 +814,7 @@
     const saldo = calcRealizedBalance();
     const cp = activeCheckpoint();
     const hint = cp
-      ? `Saldo de ${fmtDate(cp.date)} (informado por você): ${fmtMoney(cp.value)} + receitas até hoje − despesas pagas desde essa data. Lançamentos anteriores não entram.`
+      ? `Saldo de ${fmtDate(cp.date)} (informado por você): ${fmtMoney(cp.value)} + receitas recebidas − despesas pagas desde essa data (contando pela data da baixa/recebimento). O que foi pago antes não entra.`
       : `Acumulado de todo o histórico (não depende do filtro de período): saldo inicial ${fmtMoney(getOpeningBalance())} + receitas até hoje − despesas pagas`;
     document.getElementById('balance-card').innerHTML = `
       <div>
@@ -1062,9 +1075,11 @@
       const statusBadge = t.type === 'despesa'
         ? `<br><span class="tx-type-badge ${t.is_liquidated ? 'income' : late ? 'late' : 'expense'}">${t.is_liquidated ? '✓ Liquidado' : late ? '⚠ Em atraso' : '○ Previsto'}</span>` : '';
       const due = t.type === 'despesa' && t.due_date ? `<br><small style="color:var(--gold)">Venc: ${fmtDate(t.due_date)}</small>` : '';
+      const paidInfo = t.paid_at && (t.type === 'despesa' ? t.is_liquidated : t.paid_at !== t.date)
+        ? `<br><small style="color:var(--muted)">${t.type === 'despesa' ? 'Baixa' : 'Recebido'}: ${fmtDate(t.paid_at)}</small>` : '';
       const payBtn = t.type === 'despesa' && !t.is_liquidated ? `<button class="icon-btn ok" title="Marcar como liquidado" onclick="markPaid('${t.id}')">✓</button>` : '';
       return `<tr>
-        <td>${fmtDate(t.date)}${due}${statusBadge}</td>
+        <td>${fmtDate(t.date)}${due}${paidInfo}${statusBadge}</td>
         <td><strong>${esc(t.description)}</strong><br><span class="tx-type-badge ${isIncome?'income':'expense'}">${isIncome?'↑ Receita':'↓ Despesa'}</span></td>
         <td><span class="cat-pill"><span class="cat-dot" style="background:${esc(color)}"></span>${esc(icon)} ${esc(cat?.name||'Sem categoria')}</span></td>
         <td>${esc(payName(t))}</td>
@@ -1077,13 +1092,14 @@
     const list = getTxList();
     if (!list.length) { toast('Nada para exportar.', true); return; }
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['Data','Vencimento','Descrição','Tipo','Categoria','Pagamento','Valor','Status']];
+    const rows = [['Data','Vencimento','Descrição','Tipo','Categoria','Pagamento','Valor','Status','Baixa/Recebimento']];
     list.forEach(t => {
       const cat = categories.find(c => c.id === t.category_id);
       rows.push([
         fmtDate(t.date), t.due_date ? fmtDate(t.due_date) : '', t.description, t.type,
         cat?.name || 'Sem categoria', payName(t), String(Number(t.amount).toFixed(2)).replace('.', ','),
-        t.type === 'despesa' ? (t.is_liquidated ? 'Liquidado' : 'Previsto') : ''
+        t.type === 'despesa' ? (t.is_liquidated ? 'Liquidado' : 'Previsto') : '',
+        t.paid_at ? fmtDate(t.paid_at) : ''
       ]);
     });
     const csv = '\uFEFF' + rows.map(r => r.map(q).join(';')).join('\n');
@@ -1095,7 +1111,7 @@
   }
 
   async function markPaid(id) {
-    const { data, error } = await sb.from('transactions').update({ is_liquidated: true }).eq('id', id).select().single();
+    const { data, error } = await sb.from('transactions').update(stripPaid({ is_liquidated: true, paid_at: todayISO() })).eq('id', id).select().single();
     if (error) { toast('Erro: ' + error.message, true); return; }
     const idx = transactions.findIndex(t => t.id === id);
     if (idx >= 0) transactions[idx] = data;
@@ -1305,6 +1321,20 @@
     const show = type === 'despesa';
     document.getElementById('field-due-date').style.display = show ? '' : 'none';
     document.getElementById('field-liquidated').style.display = show ? '' : 'none';
+    syncPaidField();
+  }
+
+  // Campo da data de baixa (despesa paga) ou de recebimento (receita)
+  function syncPaidField(autofill) {
+    const isExpense = formType === 'despesa';
+    const liquidated = document.getElementById('tx-liquidated').checked;
+    const input = document.getElementById('tx-paid-at');
+    const visible = paidAtReady && (!isExpense || liquidated);
+    document.getElementById('field-paid-at').style.display = visible ? '' : 'none';
+    document.getElementById('tx-paid-label').textContent = isExpense
+      ? 'Data da baixa (vazio = data do lançamento)' : 'Data de recebimento (vazio = data do lançamento)';
+    if (isExpense && !liquidated) input.value = '';
+    else if (autofill && isExpense && !input.value) input.value = todayISO();
   }
 
   function updateCategorySelect(selectedId) {
@@ -1342,6 +1372,7 @@
     updatePaymentSelect(pix ? pix.id : '');
     document.getElementById('tx-due-date').value = '';
     document.getElementById('tx-liquidated').checked = false;
+    document.getElementById('tx-paid-at').value = '';
     document.getElementById('tx-repeat').value = '1';
     document.getElementById('tx-repeat-count').value = 12;
     document.getElementById('tx-category').value = '';
@@ -1366,6 +1397,7 @@
     else updatePaymentSelect('', t.payment || 'Sem forma de pagamento');
     document.getElementById('tx-due-date').value = t.due_date || '';
     document.getElementById('tx-liquidated').checked = !!t.is_liquidated;
+    document.getElementById('tx-paid-at').value = t.paid_at || '';
     document.getElementById('field-repeat').style.display = 'none';
     document.getElementById('field-repeat-count').style.display = 'none';
     document.getElementById('tx-repeat').value = '1';
@@ -1402,8 +1434,11 @@
         category_id: document.getElementById('tx-category').value || null,
         user_id: user.id,
         due_date: isExpense ? (document.getElementById('tx-due-date').value || null) : null,
-        is_liquidated: isExpense ? document.getElementById('tx-liquidated').checked : false
+        is_liquidated: isExpense ? document.getElementById('tx-liquidated').checked : false,
+        paid_at: document.getElementById('tx-paid-at').value || null
       };
+      if (isExpense && !base.is_liquidated) base.paid_at = null;
+      stripPaid(base);
 
       if (editingTransactionId) {
         const { data, error } = await sb.from('transactions').update(base).eq('id', editingTransactionId).select().single();
@@ -1421,7 +1456,8 @@
             description: count > 1 ? `${base.description} (${i+1}/${count})` : base.description,
             date: addMonths(base.date, i),
             due_date: base.due_date ? addMonths(base.due_date, i) : null,
-            is_liquidated: i === 0 ? base.is_liquidated : false
+            is_liquidated: i === 0 ? base.is_liquidated : false,
+            ...(paidAtReady ? { paid_at: i === 0 ? base.paid_at : null } : {})
           });
         }
         const { data, error } = await sb.from('transactions').insert(rows).select();
